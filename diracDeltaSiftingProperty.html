@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dirac delta sifting property</title>
+<style>
+  :root {
+    color-scheme: light;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    color: #24272b;
+    background: #fff;
+    font-size: clamp(13px, 1.8vw, 18px);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main {
+    max-width: 1200px; margin: auto; padding: 12px 18px 8px;
+    min-height: 320px; height: 100vh;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  h1 { font-size: 1.12rem; font-weight: 600; margin: 0; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 18px; }
+  .control { min-width: 0; display: grid; gap: 4px; }
+  .control label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  output, .value { font-variant-numeric: tabular-nums; }
+  output { font-weight: 600; }
+  input[type=range] { width: 100%; margin: 2px 0; accent-color: #285eac; cursor: pointer; }
+  button {
+    border: 1px solid #b9bfc6; background: white; color: #30353a;
+    padding: 7px 11px; border-radius: 5px; font: inherit; font-size: .82rem; cursor: pointer;
+    white-space: nowrap;
+  }
+  button:hover { background: #f2f5fa; }
+  .readouts { display: grid; grid-template-columns: 1fr 1fr; padding: 9px 0; gap: 14px; border-top: 1px solid #d9dce1; border-bottom: 1px solid #d9dce1; }
+  .readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 10px; }
+  .readout .name { color: #51565e; font-size: .86rem; }
+  .value { font-weight: 600; font-size: 1.25rem; white-space: nowrap; }
+  .plot { flex: 1 1 auto; min-height: 165px; position: relative; }
+  canvas { width: 100%; height: 100%; display: block; }
+  .legend { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px 22px; font-size: .85rem; padding-bottom: 3px; }
+  .item { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .swatch { width: 22px; height: 0; border-top: 2px solid; }
+  .blue { border-color: #1559bd; }
+  .green { border-color: #228b22; border-width: 3px; }
+  .orange { border-color: #e48a0b; }
+  .math { font-family: Georgia, "Times New Roman", serif; }
+  @media (max-width: 600px) {
+    main { padding: 8px 9px 5px; gap: 6px; }
+    .controls { gap: 9px; }
+    .readouts { gap: 8px; padding: 6px 0; }
+    .control label { font-size: .82rem; }
+    button { padding: 6px; }
+    .legend { gap: 5px 10px; }
+    .swatch { width: 15px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Dirac delta sifting property</h1>
+
+  <div class="controls">
+    <div class="control">
+      <label for="a">Narrowing, <i>a</i> <output id="aValue" for="a">0.000</output></label>
+      <input type="range" id="a" min="0" max="0.95" step="0.001" value="0">
+    </div>
+    <div class="control">
+      <label for="b">Position, <i>b</i> <output id="bValue" for="b">0.00</output></label>
+      <input type="range" id="b" min="-10" max="10" step="0.01" value="0">
+    </div>
+    <button type="button" id="randomize">New function</button>
+  </div>
+
+  <section class="readouts" aria-label="Sifting comparison">
+    <div class="readout">
+      <span class="name math">Function value:</span>
+      <span class="value" id="functionValue"></span>
+    </div>
+    <div class="readout">
+      <span class="name math">Integral value:</span>
+      <span class="value" id="integralValue"></span>
+    </div>
+  </section>
+
+  <div class="plot" id="plotContainer">
+    <canvas id="plot" role="img" aria-label="Graph of function, normalized product, and normalized sinc from minus ten to ten"></canvas>
+  </div>
+
+  <div class="legend" aria-label="Plot legend">
+    <span class="item"><span class="swatch blue"></span><span>Function <span class="math">p(x)</span></span></span>
+    <span class="item"><span class="swatch green"></span><span>Product <span class="math">π(1−a)p(x)s(x)</span></span></span>
+    <span class="item"><span class="swatch orange"></span><span>Sinc <span class="math">π(1−a)s(x)</span></span></span>
+  </div>
+</main>
+
+<script>
+"use strict";
+
+// Same function family as the Mathematica notebook:
+// p(x) = cos(c0 + c1(x/10) + ... + c4(x/10)^4).
+// Start with one reproducible example, then draw a new sorted random
+// set of five coefficients (integers 0 to 10) on request.
+let coefficients = [9, 6, 4, 2, 1];
+
+function p(x) {
+  const u = x / 10;
+  // Horner evaluation of the fourth-order polynomial.
+  let phase = coefficients[4];
+  for (let j = 3; j >= 0; --j) phase = phase * u + coefficients[j];
+  return Math.cos(phase);
+}
+
+function sinc(u) {
+  return Math.abs(u) < 1e-8 ? 1 : Math.sin(u) / u;
+}
+
+// The normalized approximation to the delta (unit improper integral).
+function s(x, a, b) {
+  const width = 1 - a;
+  return sinc((x - b) / width) / (Math.PI * width);
+}
+
+// The integral uses the actual normalized kernel, not the
+// vertically rescaled product displayed in the graph.
+// Composite Simpson quadrature on [-20,20], matching the notebook's domain.
+function integral(a, b) {
+  const n = 16384;  // even; resolves the narrowest allowed sinc and its lobes
+  const xMin = -20, xMax = 20;
+  const step = (xMax - xMin) / n;
+  const f = x => p(x) * s(x, a, b);
+  let sum = f(xMin) + f(xMax);
+  for (let j = 1; j < n; ++j) {
+    sum += (j % 2 === 0 ? 2 : 4) * f(xMin + j * step);
+  }
+  return sum * step / 3;
+}
+
+const aSlider = document.getElementById("a");
+const bSlider = document.getElementById("b");
+const canvas = document.getElementById("plot");
+const ctx = canvas.getContext("2d");
+
+const colors = {
+  function: "#1559bd",
+  product: "#228b22",
+  sinc: "#e48a0b"
+};
+
+function drawPlot(a, b) {
+  const bounds = canvas.getBoundingClientRect();
+  const w = bounds.width, h = bounds.height;
+  if (w <= 0 || h <= 0) return;
+  const scale = window.devicePixelRatio || 1;
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, w, h);
+
+  const fontSize = Math.max(11, Math.min(15, w / 43));
+  const left = 46, right = 12, top = 9, bottom = 38;
+  const pw = w - left - right, ph = h - top - bottom;
+  if (pw <= 0 || ph <= 0) return;
+  const xMin = -10, xMax = 10, yMin = -1.1, yMax = 1.1;
+  const X = x => left + (x - xMin) * pw / (xMax - xMin);
+  const Y = y => top + (yMax - y) * ph / (yMax - yMin);
+
+  ctx.font = fontSize + "px -apple-system, BlinkMacSystemFont, Arial, sans-serif";
+  ctx.fillStyle = "#333";
+  ctx.strokeStyle = "#e4e7eb";
+  ctx.lineWidth = 1;
+  ctx.textBaseline = "top";
+  ctx.textAlign = "center";
+  for (let x = -10; x <= 10; x += 2) {
+    ctx.beginPath();
+    ctx.moveTo(X(x), top);
+    ctx.lineTo(X(x), top + ph);
+    ctx.stroke();
+    ctx.fillText(String(x).replace("-", "−"), X(x), top + ph + 5);
+  }
+
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "right";
+  for (let y of [-1, -0.5, 0, 0.5, 1]) {
+    ctx.strokeStyle = y === 0 ? "#a6adb6" : "#e4e7eb";
+    ctx.beginPath();
+    ctx.moveTo(left, Y(y));
+    ctx.lineTo(left + pw, Y(y));
+    ctx.stroke();
+    ctx.fillText(String(y).replace("-", "−"), left - 7, Y(y));
+  }
+  ctx.strokeStyle = "#727982";
+  ctx.strokeRect(left, top, pw, ph);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  ctx.font = "italic " + (fontSize + 1) + "px Georgia, serif";
+  ctx.fillText("x", left + pw / 2, h - 1);
+
+  // Clip to the plotting frame. The sinc and its product are plotted
+  // after multiplication by π(1−a), exactly as in the notebook.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, top, pw, ph);
+  ctx.clip();
+
+  const n = Math.max(3600, Math.ceil(pw * 4));
+  // Include the center explicitly, even when it is between samples.
+  const sampleX = Array.from({length: n + 1}, (_, i) => xMin + 20 * i / n);
+  sampleX.splice(Math.min(n, Math.ceil((b - xMin) * n / 20)), 0, b);
+  const width = 1 - a;
+  const kernel = x => sinc((x - b) / width);
+
+  function curve(fn, color, lineWidth) {
+    ctx.beginPath();
+    sampleX.forEach((x, i) => {
+      const y = Y(fn(x));
+      if (i === 0) ctx.moveTo(X(x), y);
+      else ctx.lineTo(X(x), y);
+    });
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+  }
+
+  curve(p, colors.function, 1.5);
+  curve(kernel, colors.sinc, 1.8);
+  curve(x => p(x) * kernel(x), colors.product, 2.6);
+  ctx.restore();
+}
+
+function update() {
+  const a = Number(aSlider.value);
+  const b = Number(bSlider.value);
+  document.getElementById("aValue").textContent = a.toFixed(3);
+  document.getElementById("bValue").textContent = b.toFixed(2);
+  document.getElementById("functionValue").textContent = p(b).toFixed(6);
+  document.getElementById("integralValue").textContent = integral(a, b).toFixed(6);
+  drawPlot(a, b);
+}
+
+// Group input events into animation frames for smooth live interaction.
+let pending = false;
+function scheduleUpdate() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    update();
+  });
+}
+aSlider.addEventListener("input", scheduleUpdate);
+bSlider.addEventListener("input", scheduleUpdate);
+document.getElementById("randomize").addEventListener("click", () => {
+  coefficients = Array.from({length: 5}, () => Math.floor(11 * Math.random()))
+    .sort((a, b) => b - a);
+  scheduleUpdate();
+});
+if (typeof ResizeObserver !== "undefined") {
+  new ResizeObserver(scheduleUpdate).observe(document.getElementById("plotContainer"));
+} else {
+  window.addEventListener("resize", scheduleUpdate);
+}
+update();
+</script>
+</body>
+</html>
