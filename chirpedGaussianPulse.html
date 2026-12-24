@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chirped Gaussian pulse</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:white;color:#161616;font:16px Arial,sans-serif}
+main{height:100%;max-width:1100px;margin:auto;padding:8px 12px;display:flex;flex-direction:column;align-items:center;gap:4px}
+h1{margin:0;font-size:clamp(15px,2.4vw,23px);font-weight:500;font-variant-numeric:tabular-nums}
+svg{display:block;width:100%;flex:1;min-height:0}
+text{fill:#161616;font-family:Arial,sans-serif}
+.controls{display:flex;justify-content:center;align-items:center;gap:10px;width:100%;font-size:clamp(12px,2vw,17px)}
+input{width:min(42%,320px);accent-color:#345c82}
+output{font-variant-numeric:tabular-nums;min-width:6ch}
+</style>
+<main>
+<h1>Pulse duration: <span id="duration">15.00</span> fs</h1>
+<svg id="plot" viewBox="0 0 780 390" role="img" aria-labelledby="title desc">
+<title id="title">Chirped Gaussian electric field</title>
+<desc id="desc">Colored electric field and dashed gray envelopes on the left scale. The dashed black line gives instantaneous frequency shift on the right scale.</desc>
+<defs><linearGradient id="spectrum" gradientUnits="userSpaceOnUse" x1="80" x2="700" y1="0" y2="0"></linearGradient></defs>
+<g id="axes"></g>
+<g fill="none" stroke="gray" stroke-width="1.6" stroke-dasharray="6 5"><path id="upper"/><path id="lower"/></g>
+<path id="field" fill="none" stroke-width="2.4" stroke-linejoin="round"/>
+<path id="shift" fill="none" stroke="black" stroke-width="2" stroke-dasharray="8 5"/>
+</svg>
+<div class="controls"><label for="chirp">Chirp (b) [fs⁻²]</label><input type="range" id="chirp" min="0" max="100" step="1" value="0"><output id="value" for="chirp">0.00000</output></div>
+</main>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const tau0=15, omega0=2*Math.PI*299.792458/800;
+const bMax=30*Math.log(2)/tau0**2, tMax=3*tau0, eMax=1.5;
+const shiftMax=bMax*tMax/Math.PI;
+const X=t=>80+620*(t+tMax)/(2*tMax);
+const Y=e=>333-308*(e+eMax)/(2*eMax);
+const palette=['#ff0000','#ff8000','#ffff00','#00ff00','#0000ff','#4a0082','#800080'];
+function element(parent,tag,attrs,text){
+  const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+  if(text!==undefined)node.textContent=text;
+  parent.appendChild(node);
+  return node;
+}
+const axes=byId('axes');
+function label(x,y,text,extra={}){
+  element(axes,'text',{x,y,'text-anchor':'middle','font-size':15,...extra},text);
+}
+function tick(x1,y1,x2,y2){
+  element(axes,'line',{x1,y1,x2,y2,stroke:'#333'});
+}
+element(axes,'rect',{x:80,y:25,width:620,height:308,fill:'white',stroke:'#333'});
+for(let t=-40;t<=40;t+=10){
+  tick(X(t),333,X(t),339);
+  label(X(t),355,t);
+}
+for(let i=-3;i<=3;i++){
+  const y=Y(i/2);
+  tick(75,y,80,y); tick(700,y,705,y);
+  label(69,y+5,i/2,{'text-anchor':'end'});
+  label(710,y+5,(i*shiftMax/3).toFixed(1),{'text-anchor':'start'});
+}
+label(390,382,'Time [fs]');
+label(20,179,'Electric field [a.u.]',{transform:'rotate(-90 20 179)'});
+label(769,179,'Frequency shift (fs⁻¹)',{transform:'rotate(90 769 179)'});
+function draw(){
+  const fraction=Number(byId('chirp').value)/100, b=bMax*fraction;
+  const duration=tau0*Math.sqrt(2/(1+Math.sqrt(Math.max(0,1-fraction*fraction))));
+  byId('duration').textContent=duration.toFixed(2);
+  byId('value').textContent=b.toFixed(5);
+  byId('chirp').setAttribute('aria-valuetext',b.toFixed(5)+' inverse femtoseconds squared');
+  const grad=byId('spectrum');
+  grad.replaceChildren();
+  if(fraction>0){
+    // Place palette stops at their physical times. SVG pads outside the gradient.
+    grad.setAttribute('x1',X(-tau0/(2*fraction)));
+    grad.setAttribute('x2',X(tau0/(2*fraction)));
+    palette.forEach((color,i)=>element(grad,'stop',{offset:i/6,'stop-color':color}));
+  }
+  byId('field').setAttribute('stroke',fraction?'url(#spectrum)':palette[3]);
+  const count=2*Math.ceil(20*2*tMax*(omega0+2*b*tMax)/(2*Math.PI));
+  const upper=[],lower=[],field=[];
+  for(let i=0;i<=count;i++){
+    const t=tMax*(2*i/count-1);
+    const envelope=Math.exp(-2*Math.log(2)*(t/duration)**2);
+    const prefix=(i?'L':'M')+X(t).toFixed(2)+' ';
+    upper.push(prefix+Y(envelope).toFixed(2));
+    lower.push(prefix+Y(-envelope).toFixed(2));
+    field.push(prefix+Y(envelope*Math.cos(omega0*t+b*t*t)).toFixed(2));
+  }
+  for(const [id,points] of [['upper',upper],['lower',lower],['field',field]]){
+    byId(id).setAttribute('d',points.join(' '));
+  }
+  // The right axis spans ±shiftMax. The physical shift is b*t/pi in fs⁻¹.
+  byId('shift').setAttribute('d','M80 '+Y(-eMax*fraction)+' L700 '+Y(eMax*fraction));
+}
+byId('chirp').addEventListener('input',draw);
+draw();
+</script>
+</html>
